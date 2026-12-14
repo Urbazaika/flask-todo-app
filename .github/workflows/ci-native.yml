@@ -1,0 +1,49 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.9'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install Flask==2.0.3 Werkzeug==2.0.3 Jinja2==3.0.3 MarkupSafe==2.0.1 itsdangerous==2.0.1 click==8.0.4 SQLAlchemy==1.4.46 Flask-SQLAlchemy==2.5.1 Flask-Script==2.0.6 Flask-Migrate==2.7.0 alembic==1.7.7
+
+      - name: Fix Python 2 imports
+        run: |
+          sed -i 's/from app import/from .app import/g' application/__init__.py
+          sed -i 's/from controllers import/from .controllers import/g; s/from configs import/from .configs import/g; s/from extensions import/from .extensions import/g' application/app.py
+          sed -i 's/from model import/from .model import/g' application/models/__init__.py
+          sed -i 's/^import todo/from . import todo/g' application/controllers/__init__.py
+          sed -i 's/print e/print(e)/g' application/controllers/todo.py
+          sed -i 's/from flask.ext.sqlalchemy/from flask_sqlalchemy/g' application/extensions.py
+          sed -i "s/Todo.query.order_by('-id')/Todo.query.order_by(Todo.id.desc())/g" application/controllers/todo.py
+
+      - name: Initialize SQLite database
+        run: |
+          python -c "from application import create_app, db; app = create_app('default'); app.app_context().push(); db.create_all()"
+
+      - name: Start Flask server
+        run: |
+          python -c "from application import create_app; app = create_app('default'); app.run(host='0.0.0.0', port=7345, debug=False)" &
+          sleep 5
+
+      - name: Smoke test Flask server
+        run: |
+          curl -f http://localhost:7345/ || exit 1
